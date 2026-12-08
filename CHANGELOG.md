@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove and restore individual discovered Bambu printers without changing inventory or other connections.
+
 - Guide new and existing SpoolmanSync users through setup, report connection and inventory problems, and offer a first spool assignment after discovery.
 
 - Discover Bambu printers without a model allowlist, including external spool inputs reported by SpoolmanSync.

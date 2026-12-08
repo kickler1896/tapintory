@@ -167,6 +167,24 @@ test('Tapintory release workflows',async t=>{
       assert.equal((await save(true)).response.status,200);
     }
   });
+  await t.test('removes and restores one discovered Bambu printer without changing inventory',async()=>{
+    const printerPath='/api/printers/bambu%3Abambu-1';
+    const removed=await request(base,printerPath,{method:'DELETE',cookie,body:{name:'Test P1S'}});
+    assert.equal(removed.response.status,200);
+    const hidden=await request(base,'/api/printers',{cookie});
+    assert.deepEqual(hidden.data.p1s.map(printer=>printer.name),['Test A1 Mini']);
+    assert.deepEqual(hidden.data.removedBambu,[{key:'bambu:bambu-1',name:'Test P1S'}]);
+    assert.ok(hidden.data.spools.some(spool=>spool.id===spoolId));
+    const before=mock.state.syncAssignments.length;
+    const stale=await request(base,'/api/actions/bambu',{method:'POST',cookie,body:{spoolId,trayId:'tray-1'}});
+    assert.equal(stale.response.status,400);
+    assert.equal(mock.state.syncAssignments.length,before);
+    const restored=await request(base,printerPath,{method:'POST',cookie});
+    assert.equal(restored.response.status,200);
+    const visible=await request(base,'/api/printers',{cookie});
+    assert.ok(visible.data.p1s.some(printer=>printer.name==='Test P1S'));
+    assert.deepEqual(visible.data.removedBambu,[]);
+  });
   await t.test('saves advanced preferred printer settings and auto-assigns them to printers',async()=>{
     const invalidRange=await request(base,'/api/spools',{method:'POST',cookie,body:{brand:'CustomMaker',material:'PETG',finish:'Basic',color:'Signal Orange',colorHex:'#FF6600',initialWeight:1000,nozzleTempMin:260,nozzleTempMax:230}});
     assert.equal(invalidRange.response.status,400);

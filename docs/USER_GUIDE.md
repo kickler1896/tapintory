@@ -29,6 +29,8 @@ NFC writing requires a compatible Android browser and a secure HTTPS address. Re
 
 Open **Printers** to add, rename, edit, or remove a printer. Selecting a printer shows the rolls currently loaded in its tool heads or material slots. Tapintory shows tool heads for Snapmaker U1, AMS trays and external spool inputs reported by SpoolmanSync for Bambu, and numbered slots for manual printers.
 
+To retire a printer, open its **Edit** panel and choose **Remove printer**. Removing a discovered Bambu printer hides it from this Tapintory installation and its assignment picker. Your rolls and upstream printer records stay in place. To make it visible again, open **Removed Bambu printers** on the Printers page and choose **Show again**.
+
 Use the [printer setup instructions](INSTALL.md#connect-a-bambu-printer) for connected Bambu and Snapmaker printers or for manual tracking. For Bambu, check the assignment result separately from any printer settings update. If the assignment saved while the update was unavailable, enter the material settings on the printer or in Bambu Studio.
 
 ### Check a print and track usage

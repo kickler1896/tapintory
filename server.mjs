@@ -48,6 +48,11 @@ appDb.exec(`CREATE TABLE IF NOT EXISTS filament_printer_settings (
 const setting = (key, fallback='') => String(appDb.prepare('SELECT value FROM app_settings WHERE key = ?').get(key)?.value ?? fallback).trim();
 const setSetting = (key, value) => appDb.prepare('INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP').run(key,String(value||'').trim());
 const bambuPrinters = response => (response.printers || []).filter(printer => !printer.brand || printer.brand === 'bambu_lab');
+const bambuPrinterKey = (printer, index) => `bambu:${printer.serial_number || printer.serial || printer.id || printer.name || index}`;
+const removedBambuPrefix = 'removed_bambu:';
+const visibleBambuPrinters = response => bambuPrinters(response).map((printer, index) => ({
+  ...printer, key: bambuPrinterKey(printer, index)
+})).filter(printer => !setting(removedBambuPrefix + printer.key));
 const syncUrl = () => setting('spoolmansync_disabled')==='true' ? '' : cleanUrl(setting('spoolmansync_url', SYNC));
 const u1Url = () => setting('snapmaker_u1_disabled')==='true' ? '' : cleanUrl(setting('snapmaker_u1_url', U1));
 const haUrl = () => cleanUrl(setting('ha_url', HA_URL));
@@ -185,7 +190,7 @@ async function checkBambuSetup(input) {
   try {
     const response = await upstream(sync, '/api/printers');
     if (!Array.isArray(response?.printers)) throw new Error('Unexpected SpoolmanSync response');
-    printers = bambuPrinters(response);
+    printers = visibleBambuPrinters(response);
     checks.push({ name:'SpoolmanSync', status:'online', message:'Tapintory can reach SpoolmanSync.' });
   } catch (error) {
     const message = error.status === 401 || error.status === 403
@@ -661,6 +666,17 @@ async function api(req, res, url) {
     if (req.method === 'PATCH' && manualMatch) {const input=await body(req),name=String(input.name||'').trim(),slots=Math.floor(Number(input.slots||1));if(!name||slots<1||slots>16)return send(res,400,{error:'Enter a name and between 1 and 16 slots.'});appDb.prepare('UPDATE manual_printers SET name=?,manufacturer=?,slots=? WHERE id=?').run(name,String(input.manufacturer||'Other'),slots,manualMatch[1]);return send(res,200,{saved:true});}
     if (req.method === 'DELETE' && manualMatch) {appDb.prepare('DELETE FROM manual_printers WHERE id=?').run(manualMatch[1]);return send(res,200,{removed:true});}
     const printerNameMatch=url.pathname.match(/^\/api\/printers\/(.+)$/);
+    if (printerNameMatch && ['DELETE', 'POST'].includes(req.method)) {
+      const key = decodeURIComponent(printerNameMatch[1]);
+      if (!key.startsWith('bambu:') || key.length <= 6 || key.length > 220) return send(res, 400, { error:'Select a Bambu printer.' });
+      if (req.method === 'POST') {
+        appDb.prepare('DELETE FROM app_settings WHERE key = ?').run(removedBambuPrefix + key);
+        return send(res, 200, { restored:true });
+      }
+      const input = await body(req);
+      setSetting(removedBambuPrefix + key, String(input.name || 'Bambu printer').trim().slice(0, 100) || 'Bambu printer');
+      return send(res, 200, { removed:true });
+    }
     if(req.method==='PATCH'&&printerNameMatch){const input=await body(req),name=String(input.name||'').trim(),key=decodeURIComponent(printerNameMatch[1]);if(!name)return send(res,400,{error:'Enter a printer name.'});appDb.prepare('INSERT INTO printer_aliases (printer_key,name,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(printer_key) DO UPDATE SET name=excluded.name,updated_at=CURRENT_TIMESTAMP').run(key,name);return send(res,200,{key,name});}
 
     if (req.method === 'GET' && url.pathname === '/api/printers') {
@@ -674,9 +690,14 @@ async function api(req, res, url) {
       const detected = u1Status?.result?.status?.filament_detect?.info || [];
       const ids = ptc.filament_spool_id || [0,0,0,0];
       const u1Slots = [0,1,2,3].map(i => ({ number:i+1, spoolId:Number(ids[i]) || null, spool:spools.find(s => Number(s.id) === Number(ids[i])) || null, tagUid:Array.isArray(detected[i]?.CARD_UID) ? detected[i].CARD_UID.map(x => x.toString(16).padStart(2,'0')).join('').toUpperCase() : null }));
-      const p1s=bambuPrinters(syncData).map((p,i)=>{const key=`bambu:${p.serial_number||p.serial||p.id||p.name||i}`;return{...p,key,name:aliasFor(key,p.name||'Bambu printer')}});
+      const p1s = visibleBambuPrinters(syncData).map(printer => ({
+        ...printer, name: aliasFor(printer.key, printer.name || 'Bambu printer')
+      }));
+      const removedBambu = appDb.prepare('SELECT key, value FROM app_settings WHERE substr(key, 1, ?) = ? ORDER BY value')
+        .all(removedBambuPrefix.length, removedBambuPrefix)
+        .map(row => ({ key: row.key.slice(removedBambuPrefix.length), name: row.value }));
       const manual=appDb.prepare('SELECT id,name,manufacturer,slots FROM manual_printers ORDER BY created_at').all().map(p=>({...p,key:`manual:${p.id}`,state:'manual',slots:Array.from({length:p.slots},(_,i)=>({number:i+1}))}));
-      return send(res, 200, { u1:u1 ? { key:'snapmaker-u1', name:aliasFor('snapmaker-u1',process.env.SNAPMAKER_U1_NAME || 'Snapmaker U1'), state:u1Status?.result?.status?.print_stats?.state || 'offline', slots:u1Slots } : null, p1s, manual, spools });
+      return send(res, 200, { u1:u1 ? { key:'snapmaker-u1', name:aliasFor('snapmaker-u1',process.env.SNAPMAKER_U1_NAME || 'Snapmaker U1'), state:u1Status?.result?.status?.print_stats?.state || 'offline', slots:u1Slots } : null, p1s, manual, removedBambu, spools });
     }
 
     if (req.method === 'POST' && ['/api/actions/bambu', '/api/actions/p1s'].includes(url.pathname)) {
@@ -689,7 +710,7 @@ async function api(req, res, url) {
       ]);
       let target;
       let printerState = '';
-      for (const printer of bambuPrinters(printers)) {
+      for (const printer of visibleBambuPrinters(printers)) {
         target = bambuInputs(printer).find(tray => (tray.unique_id || tray.entity_id) === trayId);
         if (target) {
           printerState = String(printer.state || '');
