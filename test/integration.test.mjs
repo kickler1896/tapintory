@@ -13,7 +13,7 @@ const readBody=async req=>{let raw='';for await(const chunk of req)raw+=chunk;if
 const send=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))};
 
 function mockServices(){
-  const state={vendors:[],filaments:[],spools:[],syncAssignments:[],gcodes:[],haCalls:[],printerState:'idle',historyJobs:[]};
+  const state={vendors:[],filaments:[],spools:[],syncAssignments:[],gcodes:[],haCalls:[],printerState:'idle',warningOnWrite:false,mismatchedSpoolman:false,serviceChecks:0,historyJobs:[]};
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://mock'),body=await readBody(req);
     if(req.method==='GET'&&url.pathname==='/api/v1/vendor')return send(res,200,state.vendors);
@@ -33,11 +33,19 @@ function mockServices(){
     if(tag&&req.method==='DELETE'){const row=state.spools.find(x=>x.id===Number(tag[1]));row.tags=row.tags.filter(x=>x.uid!==tag[2]);return send(res,200,{removed:true})}
     if(req.method==='GET'&&url.pathname==='/api/v1/location')return send(res,200,[]);
     if(req.method==='GET'&&url.pathname==='/api/v1/external/filament/search')return send(res,200,[{id:'test_pla_blue',manufacturer:'Catalog Brand',name:'Matte Blue',material:'PLA',density:1.24,weight:1000,spool_weight:250,diameter:1.75,color_hex:'2255AA'}]);
-    if(req.method==='GET'&&url.pathname==='/api/printers')return send(res,200,{printers:[{id:'bambu-1',name:'Test P1S',state:state.printerState,ams_units:[{name:'AMS 1',trays:[{tray_number:1,entity_id:'sensor.tray_1',unique_id:'tray-1',name:'Empty',material:''}]}]}]});
+    if(req.method==='GET'&&url.pathname==='/api/printers')return send(res,200,{printers:[{id:'bambu-1',name:'Test P1S',state:state.printerState,ams_units:[{name:'AMS 1',trays:[{tray_number:1,entity_id:'sensor.tray_1',unique_id:'tray-1',name:'Empty',material:''}]}]},{id:'bambu-2',name:'Test A1 Mini',brand:'bambu_lab',state:'idle',external_spools:[{unique_id:'a1-external',entity_id:'sensor.a1_external',name:'External spool'}]},{id:'other-1',name:'Test Creality',brand:'creality',ams_units:[]}]});
+    if(url.pathname==='/api/spools'&&req.method==='GET') {
+      const spools=state.spools.filter(spool=>!spool.archived);
+      return send(res,200,{spools:state.mismatchedSpoolman?spools.map(spool=>({...spool,filament:{id:-1}})):spools});
+    }
+    if(url.pathname==='/api/services'&&req.method==='GET') {
+      state.serviceChecks++;
+      return send(res,200,[{domain:'bambu_lab',services:{set_filament:{}}}]);
+    }
     if(url.pathname==='/api/spools'&&req.method==='POST'){state.syncAssignments.push(body);return send(res,200,{assigned:true})}
     if(url.pathname==='/api/spools'&&req.method==='DELETE')return send(res,200,{removed:true});
     if(req.method==='GET'&&url.pathname==='/api/')return send(res,200,{message:'API running'});
-    if(req.method==='POST'&&url.pathname==='/api/services/bambu_lab/set_filament'){state.haCalls.push(body);return send(res,200,[])}
+    if(req.method==='POST'&&url.pathname==='/api/services/bambu_lab/set_filament'){state.haCalls.push(body);return state.warningOnWrite ? send(res,400,{message:'Action unavailable'}) : send(res,200,[])}
     if(req.method==='GET'&&url.pathname==='/printer/objects/query')return send(res,200,{result:{status:{print_task_config:{filament_spool_id:[0,0,0,0]},filament_detect:{info:[]},print_stats:{state:'standby'}}}});
     if(req.method==='GET'&&url.pathname==='/server/history/list')return send(res,200,{result:{count:state.historyJobs.length,jobs:state.historyJobs}});
     if(req.method==='POST'&&url.pathname==='/api/v1/tag/scan'){const match=state.spools.find(s=>(s.tags||[]).some(t=>String(t.uid).replace(/[:\- _]/g,'').toUpperCase()===String(body.uid).toUpperCase()));return send(res,200,{uid:body.uid,matched_spool_id:match?.id||null,matched_filament_id:null,format:body.format||'uid'})}
@@ -94,6 +102,71 @@ test('Tapintory release workflows',async t=>{
   await t.test('tracks manual-printer slots',async()=>{const added=await request(base,'/api/manual-printers',{method:'POST',cookie,body:{name:'Prusa MK4S',manufacturer:'Prusa',slots:2}});manualId=added.data.id;const loaded=await request(base,'/api/actions/manual',{method:'POST',cookie,body:{spoolId,printerId:manualId,slot:2}});assert.match(loaded.data.spool.location,/Prusa MK4S - Slot 2/)});
   await t.test('prevents duplicate manual printers',async()=>{const duplicate=await request(base,'/api/manual-printers',{method:'POST',cookie,body:{name:'Prusa MK4S',manufacturer:'Prusa',slots:2}});assert.equal(duplicate.response.status,409)});
   await t.test('sends Snapmaker and Bambu printer actions',async()=>{const u1=await request(base,'/api/actions/u1',{method:'POST',cookie,body:{spoolId,channel:1}});assert.equal(u1.response.status,200);const p1s=await request(base,'/api/actions/p1s',{method:'POST',cookie,body:{spoolId,trayId:'tray-1'}});assert.equal(p1s.response.status,200);assert.equal(mock.state.gcodes.length,1);assert.equal(mock.state.syncAssignments.length,1);assert.equal(mock.state.haCalls.length,1)});
+  await t.test('explains Bambu connectivity and detects mismatched inventory',async()=>{
+    const setup={kind:'bambu',spoolmanSyncUrl:service,automaticPrinterWrites:false};
+    const check=()=>request(base,'/api/printer-settings/test',{method:'POST',cookie,body:setup});
+    const ready=await check();
+    assert.equal(ready.data.connected,true);
+    assert.equal(ready.data.count,2);
+    assert.equal(ready.data.checks.find(check=>check.name==='Shared Spoolman').status,'online');
+    mock.state.mismatchedSpoolman=true;
+    try {
+      const mismatch=await check();
+      assert.equal(mismatch.data.connected,false);
+      assert.equal(mismatch.data.checks.find(check=>check.name==='Shared Spoolman').status,'offline');
+      const before=mock.state.syncAssignments.length;
+      const assigned=await request(base,'/api/actions/bambu',{method:'POST',cookie,body:{spoolId,trayId:'tray-1'}});
+      assert.equal(assigned.response.status,409);
+      assert.equal(mock.state.syncAssignments.length,before);
+    } finally {
+      mock.state.mismatchedSpoolman=false;
+    }
+  });
+  await t.test('reuses Home Assistant credentials only at the saved address',async()=>{
+    const setup={kind:'bambu',spoolmanSyncUrl:service,automaticPrinterWrites:true};
+    const check=homeAssistantUrl=>request(base,'/api/printer-settings/test',{method:'POST',cookie,body:{...setup,homeAssistantUrl}});
+    const ready=await check(service);
+    assert.equal(ready.data.checks.find(check=>check.name==='Automatic printer updates').status,'online');
+    assert.equal(mock.state.serviceChecks,1);
+    const changed=await check(service+'/other');
+    assert.equal(changed.data.checks.find(check=>check.name==='Automatic printer updates').status,'offline');
+    assert.equal(mock.state.serviceChecks,1);
+    const save=await request(base,'/api/printer-settings',{method:'POST',cookie,body:{...setup,homeAssistantUrl:service+'/other'}});
+    assert.equal(save.response.status,400);
+  });
+  await t.test('assigns external inputs without relying on printer write support',async()=>{
+    const {data: printers}=await request(base,'/api/printers',{cookie});
+    assert.deepEqual(printers.p1s.map(printer=>printer.name),['Test P1S','Test A1 Mini']);
+    mock.state.warningOnWrite=true;
+    try {
+      const assigned=await request(base,'/api/actions/bambu',{method:'POST',cookie,body:{spoolId,trayId:'a1-external'}});
+      assert.equal(assigned.response.status,200);
+      assert.equal(assigned.data.printerUpdate,'failed');
+      assert.match(assigned.data.message,/Spool assigned/);
+      assert.deepEqual(mock.state.syncAssignments.at(-1),{spoolId,trayId:'a1-external'});
+      assert.equal(mock.state.haCalls.at(-1).entity_id,'sensor.a1_external');
+    } finally {
+      mock.state.warningOnWrite=false;
+    }
+  });
+  await t.test('assignment-only mode preserves saved credentials without sending printer settings',async()=>{
+    const setup={kind:'bambu',spoolmanSyncUrl:service};
+    const save=automaticPrinterWrites=>request(base,'/api/printer-settings',{method:'POST',cookie,body:{...setup,automaticPrinterWrites}});
+    assert.equal((await save(false)).response.status,200);
+    try {
+      const settings=await request(base,'/api/printer-settings',{cookie});
+      assert.equal(settings.data.homeAssistantUrl,service);
+      assert.equal(settings.data.homeAssistantTokenConfigured,true);
+      assert.equal(settings.data.automaticPrinterWrites,false);
+      const before=mock.state.haCalls.length;
+      const assigned=await request(base,'/api/actions/bambu',{method:'POST',cookie,body:{spoolId,trayId:'a1-external'}});
+      assert.equal(assigned.response.status,200);
+      assert.equal(assigned.data.printerUpdate,'unavailable');
+      assert.equal(mock.state.haCalls.length,before);
+    } finally {
+      assert.equal((await save(true)).response.status,200);
+    }
+  });
   await t.test('saves advanced preferred printer settings and auto-assigns them to printers',async()=>{
     const invalidRange=await request(base,'/api/spools',{method:'POST',cookie,body:{brand:'CustomMaker',material:'PETG',finish:'Basic',color:'Signal Orange',colorHex:'#FF6600',initialWeight:1000,nozzleTempMin:260,nozzleTempMax:230}});
     assert.equal(invalidRange.response.status,400);

@@ -18,11 +18,16 @@ Use a compatible Android phone and browser, open Tapintory over HTTPS, enable NF
 
 Open the printer's edit screen and run its connection check. Verify its address from the Raspberry Pi, not only from a desktop computer. A busy or unreachable printer should not prevent inventory changes; move the roll manually only if the physical action already occurred.
 
-## A Bambu AMS slot does not update
+## A Bambu printer is missing or its settings do not update
 
-Check SpoolmanSync and Home Assistant separately, then open System health. Tapintory can record the selected location even when a downstream service is offline, but Bambu software may not reflect the change until that service reconnects.
+Open the Bambu setup or edit screen and test the connection. Follow the result for the affected service.
 
-If a Bambu printer disappears immediately after rebuilding an advanced installation, confirm `compose.override.yaml` exists and contains the SpoolmanSync volume and network from `compose.spoolmansync.yaml`. Recreate Tapintory with `docker compose up -d --no-deps tapintory`; inventory data is not removed.
+- **SpoolmanSync is unreachable.** Check the service address and confirm both containers can reach each other. A service name requires a shared Docker network.
+- **SpoolmanSync is reachable with no Bambu printers.** Check whether Home Assistant shows the printer and its filament inputs. Then check discovery in SpoolmanSync.
+- **Spoolman instances differ or could not be confirmed.** Compare the Spoolman address configured in each service. On a shared network, different addresses can point to the same instance. Confirm the same physical roll and ID appear on both sides before assigning.
+- **The assignment saved but the printer settings did not update.** Confirm the Home Assistant URL and token if you configured direct updates. Check whether the printer model and firmware accept the Home Assistant filament action. You can keep tracking the assigned roll and enter the material settings on the printer or in Bambu Studio.
+
+If a Bambu printer disappears after rebuilding an advanced installation that uses SpoolmanSync’s saved Home Assistant connection, confirm `compose.override.yaml` still includes the required volume and network. Recreate Tapintory with `docker compose up -d --no-deps tapintory`. See the [Bambu setup guide](INSTALL.md#connect-a-bambu-printer) for the supported connection paths.
 
 ## Inventory shows duplicate submissions
 

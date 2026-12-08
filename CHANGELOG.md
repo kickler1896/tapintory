@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Guide new and existing SpoolmanSync users through setup, report connection and inventory problems, and offer a first spool assignment after discovery.
+
+- Discover Bambu printers without a model allowlist, including external spool inputs reported by SpoolmanSync.
+- Record filament assignments even when Home Assistant cannot apply settings to the printer.
+
 - Independent print preflight checks across multiple physical rolls
 - Usage history with safe manual deductions and undo
 - Moonraker job-history import without duplicate Spoolman deductions

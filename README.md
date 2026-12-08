@@ -14,7 +14,7 @@ The self-hosted Docker installation includes Spoolman, owner authentication, and
 - Storage, archive, favorites, and automatic reorder list
 - Individual remaining-weight tracking
 - Optional Snapmaker U1 tool-changer integration
-- Optional Bambu AMS integration through SpoolmanSync and Home Assistant
+- Optional Bambu filament assignment through SpoolmanSync and Home Assistant
 - Responsive installable web app
 
 ## Architecture
@@ -54,11 +54,9 @@ The upgrader refuses to overwrite uncommitted source changes, makes a complete i
 
 Only `SPOOLMAN_URL` is required. Printer integrations are optional and remain hidden when they are not configured.
 
-The recommended Bambu setup uses `SPOOLMANSYNC_URL`, `HA_URL`, and `HA_ACCESS_TOKEN`. Existing SpoolmanSync installations can instead expose their saved Home Assistant connection database with the optional Compose file:
+Add printers from **Printers → Add printer**. See the setup guides for [Bambu](docs/INSTALL.md#connect-a-bambu-printer), [Snapmaker U1](docs/INSTALL.md#connect-a-snapmaker-u1), and [manual printers](docs/INSTALL.md#set-up-a-manual-printer). Bambu assignments use SpoolmanSync. Provide Home Assistant credentials to Tapintory if you also want it to try sending material settings to the printer.
 
-```sh
-docker compose -f compose.yaml -f compose.spoolmansync.yaml up -d --build
-```
+For environment-based configuration, use `SPOOLMANSYNC_URL` for assignments and `HA_URL` with `HA_ACCESS_TOKEN` for optional printer updates. Existing advanced installations can use [the SpoolmanSync database override](docs/INSTALL.md#existing-spoolman-or-advanced-installation).
 
 The installer stores data in `data/tapintory` and `data/spoolman`. The advanced Compose setup uses the `tapintory-data` named volume. Existing installations can retain another named volume with `TAPINTORY_DATA_VOLUME`, set `TAPINTORY_DATA_EXTERNAL=true`, and retain its database filename with `APP_DB_PATH`.
 

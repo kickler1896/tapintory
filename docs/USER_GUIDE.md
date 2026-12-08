@@ -18,7 +18,7 @@ Open an inventory item and use the **+** or **−** control beside its name. New
 
 Unlock an Android phone and tap the NTAG215 tag. The phone opens the exact physical roll in Tapintory. Choose an action:
 
-- **Load on printer** — select a configured printer and, when needed, its tool head or AMS slot.
+- **Load on printer** — select a configured printer and, when needed, its tool head, AMS tray, external spool input, or manual slot.
 - **Move to storage** — unload the roll without changing its weight.
 - **Correct weight or refill** — type the measured weight, adjust it, or use quick refill to restore the product's default full weight.
 - **Write NFC tag** — program or reuse a tag for the selected roll.
@@ -27,9 +27,9 @@ NFC writing requires a compatible Android browser and a secure HTTPS address. Re
 
 ## Printers
 
-Open **Printers** to add, rename, edit, or remove a printer. Selecting a printer shows the rolls currently loaded in its tool heads or material slots. Tapintory displays a tool-head selector for a tool changer and an AMS-style slot selector for a Bambu printer.
+Open **Printers** to add, rename, edit, or remove a printer. Selecting a printer shows the rolls currently loaded in its tool heads or material slots. Tapintory shows tool heads for Snapmaker U1, AMS trays and external spool inputs reported by SpoolmanSync for Bambu, and numbered slots for manual printers.
 
-The setup guide changes based on the printer type. If Tapintory cannot communicate with a model directly, it says so and keeps the printer available for manual location tracking.
+Use the [printer setup instructions](INSTALL.md#connect-a-bambu-printer) for connected Bambu and Snapmaker printers or for manual tracking. For Bambu, check the assignment result separately from any printer settings update. If the assignment saved while the update was unavailable, enter the material settings on the printer or in Bambu Studio.
 
 ### Check a print and track usage
 

@@ -47,10 +47,16 @@ appDb.exec(`CREATE TABLE IF NOT EXISTS filament_printer_settings (
 ); INSERT OR IGNORE INTO schema_migrations (version) VALUES (3);`);
 const setting = (key, fallback='') => String(appDb.prepare('SELECT value FROM app_settings WHERE key = ?').get(key)?.value ?? fallback).trim();
 const setSetting = (key, value) => appDb.prepare('INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP').run(key,String(value||'').trim());
+const bambuPrinters = response => (response.printers || []).filter(printer => !printer.brand || printer.brand === 'bambu_lab');
 const syncUrl = () => setting('spoolmansync_disabled')==='true' ? '' : cleanUrl(setting('spoolmansync_url', SYNC));
 const u1Url = () => setting('snapmaker_u1_disabled')==='true' ? '' : cleanUrl(setting('snapmaker_u1_url', U1));
 const haUrl = () => cleanUrl(setting('ha_url', HA_URL));
 const haToken = () => setting('ha_access_token', HA_ACCESS_TOKEN);
+const automaticPrinterWrites = () => setting('bambu_printer_writes', 'true') === 'true' && Boolean(HA_DB_PATH || (haUrl() && haToken()));
+const bambuInputs = printer => [
+  ...(printer.ams_units || []).flatMap(unit => unit.trays || []),
+  ...(printer.external_spools || [])
+];
 const aliasFor = (key, fallback) => appDb.prepare('SELECT name FROM printer_aliases WHERE printer_key = ?').get(key)?.name || fallback;
 const defaultWeight = () => Math.max(1,Number(setting('default_roll_weight','1000'))||1000);
 const defaultLocation = () => setting('default_storage_location','General Storage') || 'General Storage';
@@ -114,9 +120,115 @@ function haConnection() {
 async function homeAssistant(path, options = {}) {
   const connection = haConnection();
   return upstream(String(connection.url).replace(/\/$/, ''), path, {
-    ...options,
+    ...options, redirect:'error',
     headers:{ Authorization:`Bearer ${connection.accessToken}`, ...(options.headers || {}) }
   });
+}
+
+function printerServiceUrl(value) {
+  const address = cleanUrl(value);
+  try {
+    const url = new URL(address);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) return address;
+  } catch {}
+  return '';
+}
+
+function requestedHomeAssistant(input) {
+  const url = printerServiceUrl(input.homeAssistantUrl ?? haUrl());
+  const accessToken = String(input.homeAssistantToken || (url === haUrl() ? haToken() : '')).trim();
+  if (url && accessToken) return { url, accessToken };
+  if (!input.homeAssistantUrl && !input.homeAssistantToken && HA_DB_PATH) return haConnection();
+  return null;
+}
+
+function compareSpoolRecords(local, remote) {
+  const localRegistered = Date.parse(local.registered);
+  const remoteRegistered = Date.parse(remote.registered);
+  const hasTimestamp = Number.isFinite(localRegistered) && Number.isFinite(remoteRegistered);
+  const hasFilament = local.filament?.id != null && remote.filament?.id != null;
+  if ((hasTimestamp && localRegistered !== remoteRegistered)
+    || (hasFilament && local.filament.id !== remote.filament.id)) return 'conflict';
+  return hasTimestamp || hasFilament ? 'match' : 'unknown';
+}
+
+async function checkSharedSpoolman(sync) {
+  const name = 'Shared Spoolman';
+  const [local, bridge] = await Promise.allSettled([allSpools(), upstream(sync, '/api/spools')]);
+  if (local.status === 'rejected') {
+    return { name, status:'offline', message:'Tapintory cannot read Spoolman. Check Settings → System health.' };
+  }
+  if (bridge.status === 'rejected' && bridge.reason.status === 400 && /spoolman not configured/i.test(bridge.reason.message)) {
+    return { name, status:'offline', message:'Connect SpoolmanSync to the same Spoolman used by Tapintory.' };
+  }
+  if (bridge.status === 'rejected' || !Array.isArray(bridge.value?.spools)) {
+    return { name, status:'attention', message:'Could not compare inventories. Check the Spoolman address in SpoolmanSync.' };
+  }
+  const byId = new Map(local.value.map(spool => [spool.id, spool]));
+  const comparisons = bridge.value.spools.filter(spool => byId.has(spool.id))
+    .map(spool => compareSpoolRecords(byId.get(spool.id), spool));
+  if (comparisons.includes('conflict')) return { name, status:'offline', message:'The same spool ID refers to different inventory records. Point both apps at the same Spoolman.' };
+  if (!comparisons.includes('match')) return { name, status:'attention', message:'No matching spool records to compare yet. Confirm both apps use the same Spoolman.' };
+  return { name, status:'online', message:'Matching spool records found in both apps.' };
+}
+
+async function checkBambuSetup(input) {
+  const checks = [];
+  const reply = (connected, count, message) => ({ connected, count, message, checks });
+  const sync = printerServiceUrl(input.spoolmanSyncUrl);
+  if (!sync) {
+    const message = 'Enter the SpoolmanSync base address, starting with http:// or https://.';
+    checks.push({ name:'SpoolmanSync', status:'offline', message });
+    return reply(false, 0, message);
+  }
+  let printers;
+  try {
+    const response = await upstream(sync, '/api/printers');
+    if (!Array.isArray(response?.printers)) throw new Error('Unexpected SpoolmanSync response');
+    printers = bambuPrinters(response);
+    checks.push({ name:'SpoolmanSync', status:'online', message:'Tapintory can reach SpoolmanSync.' });
+  } catch (error) {
+    const message = error.status === 401 || error.status === 403
+      ? 'SpoolmanSync rejected the connection. Check its API access settings.'
+      : /home assistant not configured/i.test(error.message)
+        ? 'Connect Home Assistant in SpoolmanSync before discovering printers.'
+        : 'Tapintory could not read printers from this address. Check the SpoolmanSync URL and Docker network.';
+    checks.push({ name:'SpoolmanSync', status:'offline', message });
+    return reply(false, 0, message);
+  }
+
+  const count = printers.length;
+  const hasInputs = printers.some(printer => bambuInputs(printer).some(input => input.unique_id || input.entity_id));
+  checks.push({
+    name:'Filament inputs', status:hasInputs ? 'online' : 'offline',
+    message:hasInputs ? `Found ${count} Bambu printer${count === 1 ? '' : 's'}.` :
+      'No usable Bambu filament inputs found. Check that your printer and its tray entities appear in Home Assistant and SpoolmanSync.'
+  });
+  checks.push(await checkSharedSpoolman(sync));
+  const name = 'Automatic printer updates';
+  const wantsWrites = input.automaticPrinterWrites ?? Boolean(input.homeAssistantUrl || input.homeAssistantToken || automaticPrinterWrites());
+  if (!wantsWrites) {
+    checks.push({ name, status:'attention', message:'Assignment only. Set material details on the printer when needed.' });
+  } else if (input.homeAssistantUrl && printerServiceUrl(input.homeAssistantUrl) !== haUrl() && !String(input.homeAssistantToken || '').trim()) {
+    checks.push({ name, status:'offline', message:'Enter a new token for the changed Home Assistant address, or turn off automatic printer updates.' });
+  } else {
+    try {
+      const connection = requestedHomeAssistant(input);
+      if (!connection) throw new Error('Missing Home Assistant credentials');
+      const actions = await upstream(connection.url, '/api/services', {
+        headers:{ Authorization:`Bearer ${connection.accessToken}` }, redirect:'error'
+      });
+      if (!Array.isArray(actions) || !actions.some(action => action.domain === 'bambu_lab' && Object.hasOwn(action.services || {}, 'set_filament'))) {
+        checks.push({ name, status:'attention', message:'Home Assistant is reachable, but its Bambu set_filament action is unavailable. Assignments are still available.' });
+      } else {
+        checks.push({ name, status:'online', message:'Home Assistant exposes the Bambu settings action. Confirm a test update on the printer.' });
+      }
+    } catch {
+      checks.push({ name, status:'attention', message:'Check the Home Assistant URL and token, or continue with assignment only.' });
+    }
+  }
+  const blocker = checks.find(check => check.status === 'offline');
+  return reply(!blocker, count, blocker?.message || 'Ready to save the Bambu connection.');
 }
 
 const materialDensity = material => ({ PLA:1.24, PETG:1.27, ABS:1.04, ASA:1.07, TPU:1.21, PA:1.14, PC:1.2, PVA:1.23, HIPS:1.04 }[String(material).toUpperCase()] || 1.24);
@@ -414,7 +526,7 @@ async function api(req, res, url) {
     if (req.method === 'GET' && url.pathname === '/api/onboarding') return send(res,200,{complete:setting('onboarding_complete')==='true',progress:Math.max(0,Math.min(6,Number(setting('onboarding_progress','0'))||0)),defaultRollWeight:defaultWeight(),defaultStorageLocation:defaultLocation(),weightUnit:setting('weight_unit','g')||'g'});
     if (req.method === 'PATCH' && url.pathname === '/api/onboarding') {const input=await body(req),progress=Math.floor(Number(input.progress));if(!Number.isFinite(progress)||progress<0||progress>6)return send(res,400,{error:'Tutorial progress must be between 0 and 6.'});setSetting('onboarding_progress',String(progress));return send(res,200,{saved:true,progress});}
     if (req.method === 'POST' && url.pathname === '/api/onboarding') {const input=await body(req),weight=Number(input.defaultRollWeight),location=String(input.defaultStorageLocation||'').trim();if(!Number.isFinite(weight)||weight<1||weight>100000)return send(res,400,{error:'Enter a valid default roll weight.'});if(!location)return send(res,400,{error:'Enter a default storage location.'});setSetting('default_roll_weight',String(weight));setSetting('default_storage_location',location);setSetting('weight_unit',input.weightUnit==='oz'?'oz':'g');setSetting('onboarding_progress','6');setSetting('onboarding_complete','true');return send(res,200,{complete:true,progress:6});}
-    if (req.method === 'GET' && url.pathname === '/api/config') return send(res, 200, { publicBaseUrl:PUBLIC_BASE, nfcSupported:true, integrations:{ spoolman:true, snapmakerU1:Boolean(u1Url()), spoolmanSync:Boolean(syncUrl()), bambuHomeAssistant:Boolean(syncUrl()&&((haUrl()&&haToken())||HA_DB_PATH)) } });
+    if (req.method === 'GET' && url.pathname === '/api/config') return send(res, 200, { publicBaseUrl:PUBLIC_BASE, nfcSupported:true, integrations:{ spoolman:true, snapmakerU1:Boolean(u1Url()), spoolmanSync:Boolean(syncUrl()), bambuHomeAssistant:Boolean(syncUrl()&&automaticPrinterWrites()) } });
     if (req.method === 'GET' && url.pathname === '/api/diagnostics') {const checks=await Promise.all([diagnostic('Spoolman',true,()=>upstream(SPOOLMAN,'/api/v1/vendor?limit=1')),diagnostic('Snapmaker U1',Boolean(u1Url()),()=>upstream(u1Url(),'/printer/objects/query?print_stats')),diagnostic('SpoolmanSync',Boolean(syncUrl()),()=>upstream(syncUrl(),'/api/printers')),diagnostic('Home Assistant',Boolean((haUrl()&&haToken())||HA_DB_PATH),()=>homeAssistant('/api/'))]);return send(res,200,{checkedAt:new Date().toISOString(),overall:checks.some(x=>x.status==='offline')?'attention':'healthy',services:checks});}
     if (req.method === 'GET' && url.pathname === '/api/settings') return send(res,200,{defaultRollWeight:defaultWeight(),defaultStorageLocation:defaultLocation(),weightUnit:setting('weight_unit','g')||'g',version:'0.1.0',schemaVersion:Number(appDb.prepare('SELECT max(version) version FROM schema_migrations').get().version||0),lastAutomaticBackup:setting('last_automatic_backup')||null,backupRetention:14});
     if (req.method === 'PATCH' && url.pathname === '/api/settings') {const input=await body(req),weight=Number(input.defaultRollWeight),location=String(input.defaultStorageLocation||'').trim();if(!weight||weight<1||!location)return send(res,400,{error:'Default weight and storage location are required.'});setSetting('default_roll_weight',weight);setSetting('default_storage_location',location);setSetting('weight_unit',input.weightUnit==='oz'?'oz':'g');return send(res,200,{saved:true});}
@@ -506,14 +618,42 @@ async function api(req, res, url) {
 
     if (req.method === 'GET' && url.pathname === '/api/locations') return send(res, 200, await upstream(SPOOLMAN, '/api/v1/location'));
 
-    if (req.method === 'GET' && url.pathname === '/api/printer-settings') return send(res, 200, { snapmakerU1Url:u1Url(), spoolmanSyncUrl:syncUrl(), homeAssistantUrl:haUrl(), homeAssistantTokenConfigured:Boolean(haToken()||HA_DB_PATH) });
+    if (req.method === 'GET' && url.pathname === '/api/printer-settings') return send(res, 200, { snapmakerU1Url:u1Url(), spoolmanSyncUrl:syncUrl(), homeAssistantUrl:haUrl(), homeAssistantTokenConfigured:Boolean(haToken()||HA_DB_PATH), automaticPrinterWrites:automaticPrinterWrites() });
     if (req.method === 'POST' && url.pathname === '/api/printer-settings/test') {
       const input=await body(req);
       if(input.kind==='snapmaker-u1'){const base=cleanUrl(input.snapmakerU1Url);if(!base)return send(res,400,{error:'Enter the Snapmaker U1 address.'});await upstream(base,'/printer/objects/query?print_stats');return send(res,200,{connected:true,message:'Snapmaker U1 connected.'});}
-      if(input.kind==='bambu'){const base=cleanUrl(input.spoolmanSyncUrl);if(!base)return send(res,400,{error:'Enter the SpoolmanSync address.'});const found=await upstream(base,'/api/printers');if(input.homeAssistantUrl&&input.homeAssistantToken)await upstream(cleanUrl(input.homeAssistantUrl),'/api/',{headers:{Authorization:`Bearer ${String(input.homeAssistantToken).trim()}`}});return send(res,200,{connected:true,count:(found.printers||[]).length,message:`Connected; found ${(found.printers||[]).length} Bambu printer${(found.printers||[]).length===1?'':'s'}.`});}
+      if(input.kind==='bambu') return send(res,200,await checkBambuSetup(input));
       return send(res,400,{error:'This printer type does not have a direct adapter yet.'});
     }
-    if (req.method === 'POST' && url.pathname === '/api/printer-settings') {const input=await body(req);if(input.kind==='snapmaker-u1'){setSetting('snapmaker_u1_url',input.snapmakerU1Url);setSetting('snapmaker_u1_disabled','false');}else if(input.kind==='bambu'){setSetting('spoolmansync_url',input.spoolmanSyncUrl);setSetting('spoolmansync_disabled','false');setSetting('ha_url',input.homeAssistantUrl);if(input.homeAssistantToken)setSetting('ha_access_token',input.homeAssistantToken);}else return send(res,400,{error:'This printer type cannot be connected directly yet.'});return send(res,200,{saved:true});}
+    if (req.method === 'POST' && url.pathname === '/api/printer-settings') {
+      const input = await body(req);
+      if (input.kind === 'snapmaker-u1') {
+        setSetting('snapmaker_u1_url', input.snapmakerU1Url);
+        setSetting('snapmaker_u1_disabled', 'false');
+      } else if (input.kind === 'bambu') {
+        const sync = printerServiceUrl(input.spoolmanSyncUrl);
+        if (!sync) return send(res,400,{error:'Enter a valid SpoolmanSync address.'});
+        const previousUrl = haUrl();
+        const address = printerServiceUrl(input.homeAssistantUrl ?? previousUrl);
+        if (input.homeAssistantUrl && !address) return send(res,400,{error:'Enter a valid Home Assistant address.'});
+        if (input.automaticPrinterWrites !== false && address && address !== previousUrl && !String(input.homeAssistantToken || '').trim()) {
+          return send(res,400,{error:'Enter a new token for the changed Home Assistant address, or turn off automatic printer updates.'});
+        }
+        appDb.exec('BEGIN');
+        try {
+          setSetting('spoolmansync_url', sync);
+          setSetting('spoolmansync_disabled', 'false');
+          setSetting('ha_url', address);
+          if (input.homeAssistantToken || address !== previousUrl) setSetting('ha_access_token', input.homeAssistantToken);
+          if (typeof input.automaticPrinterWrites === 'boolean') setSetting('bambu_printer_writes', String(input.automaticPrinterWrites));
+          appDb.exec('COMMIT');
+        } catch (error) {
+          appDb.exec('ROLLBACK');
+          throw error;
+        }
+      } else return send(res,400,{error:'This printer type cannot be connected directly yet.'});
+      return send(res,200,{saved:true});
+    }
     if (req.method === 'DELETE' && url.pathname === '/api/printer-settings/snapmaker-u1') {setSetting('snapmaker_u1_disabled','true');return send(res,200,{removed:true});}
     if (req.method === 'DELETE' && url.pathname === '/api/printer-settings/bambu') {setSetting('spoolmansync_disabled','true');return send(res,200,{removed:true});}
     if (req.method === 'POST' && url.pathname === '/api/manual-printers') {const input=await body(req),name=String(input.name||'').trim(),manufacturer=String(input.manufacturer||'Other').trim(),slots=Math.floor(Number(input.slots||1));if(!name||slots<1||slots>16)return send(res,400,{error:'Enter a name and between 1 and 16 filament slots.'});if(appDb.prepare('SELECT 1 FROM manual_printers WHERE lower(name)=lower(?)').get(name))return send(res,409,{error:'A manual printer with this name already exists.'});const id=randomBytes(8).toString('hex');appDb.prepare('INSERT INTO manual_printers (id,name,manufacturer,slots) VALUES (?,?,?,?)').run(id,name,manufacturer,slots);return send(res,201,{id,key:`manual:${id}`,name,manufacturer,slots,state:'manual'});}
@@ -534,12 +674,12 @@ async function api(req, res, url) {
       const detected = u1Status?.result?.status?.filament_detect?.info || [];
       const ids = ptc.filament_spool_id || [0,0,0,0];
       const u1Slots = [0,1,2,3].map(i => ({ number:i+1, spoolId:Number(ids[i]) || null, spool:spools.find(s => Number(s.id) === Number(ids[i])) || null, tagUid:Array.isArray(detected[i]?.CARD_UID) ? detected[i].CARD_UID.map(x => x.toString(16).padStart(2,'0')).join('').toUpperCase() : null }));
-      const p1s=(syncData.printers||[]).map((p,i)=>{const key=`bambu:${p.serial_number||p.serial||p.id||p.name||i}`;return{...p,key,name:aliasFor(key,p.name||'Bambu printer')}});
+      const p1s=bambuPrinters(syncData).map((p,i)=>{const key=`bambu:${p.serial_number||p.serial||p.id||p.name||i}`;return{...p,key,name:aliasFor(key,p.name||'Bambu printer')}});
       const manual=appDb.prepare('SELECT id,name,manufacturer,slots FROM manual_printers ORDER BY created_at').all().map(p=>({...p,key:`manual:${p.id}`,state:'manual',slots:Array.from({length:p.slots},(_,i)=>({number:i+1}))}));
       return send(res, 200, { u1:u1 ? { key:'snapmaker-u1', name:aliasFor('snapmaker-u1',process.env.SNAPMAKER_U1_NAME || 'Snapmaker U1'), state:u1Status?.result?.status?.print_stats?.state || 'offline', slots:u1Slots } : null, p1s, manual, spools });
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/actions/p1s') {
+    if (req.method === 'POST' && ['/api/actions/bambu', '/api/actions/p1s'].includes(url.pathname)) {
       const sync=syncUrl(); if (!sync) return send(res, 409, { error:'The Bambu/SpoolmanSync adapter is not configured.' });
       const input = await body(req);
       const spoolId = Number(input.spoolId); const trayId = String(input.trayId || '');
@@ -547,19 +687,45 @@ async function api(req, res, url) {
         upstream(SPOOLMAN, `/api/v1/spool/${spoolId}`),
         upstream(sync, '/api/printers')
       ]);
-      let target = null; let printerState = '';
-      for (const printer of (printers.printers || [])) for (const ams of (printer.ams_units || [])) for (const tray of (ams.trays || [])) {
-        if (String(tray.unique_id || tray.entity_id) === trayId) { target = tray; printerState = String(printer.state || ''); }
+      let target;
+      let printerState = '';
+      for (const printer of bambuPrinters(printers)) {
+        target = bambuInputs(printer).find(tray => (tray.unique_id || tray.entity_id) === trayId);
+        if (target) {
+          printerState = String(printer.state || '');
+          break;
+        }
       }
-      if (!target?.entity_id) return send(res, 400, { error:'The selected AMS tray is no longer available.' });
-      if (['printing','running','pause','paused'].includes(printerState.toLowerCase())) return send(res, 409, { error:'Filament settings cannot be changed while the P1S is printing.' });
+      if (!target) return send(res, 400, { error:'The selected filament destination is no longer available.' });
+      if (['printing','running','pause','paused'].includes(printerState.toLowerCase())) {
+        return send(res, 409, { error:'Filament settings cannot be changed while the printer is printing or paused.' });
+      }
+      const inventory = await upstream(sync, '/api/spools').catch(() => null);
+      if (Array.isArray(inventory?.spools)) {
+        const match = inventory.spools.find(item => item.id === spoolId);
+        if (!match || compareSpoolRecords(spool, match) === 'conflict') {
+          return send(res, 409, { error:'SpoolmanSync did not find the same spool. Check the shared Spoolman connection before assigning it.' });
+        }
+      }
       const filament = bambuFilament(spool);
-      await homeAssistant('/api/services/bambu_lab/set_filament', {
-        method:'POST',
-        body:JSON.stringify({ entity_id:target.entity_id, ...filament })
-      });
       const result = await upstream(sync, '/api/spools', { method:'POST', body:JSON.stringify({ spoolId, trayId }) });
-      return send(res, 200, { ...result, bambu:filament, message:'Spool assigned and AMS filament settings updated.' });
+      let printerUpdate = 'unavailable';
+      if (target.entity_id && automaticPrinterWrites()) {
+        try {
+          await homeAssistant('/api/services/bambu_lab/set_filament', {
+            method:'POST',
+            body:JSON.stringify({ entity_id:target.entity_id, ...filament })
+          });
+          printerUpdate = 'sent';
+        } catch (error) {
+          console.warn('Bambu filament update failed:', error.status || error.name);
+          printerUpdate = 'failed';
+        }
+      }
+      const message = printerUpdate === 'sent'
+        ? 'Spool assigned. Filament settings sent to the printer.'
+        : 'Spool assigned. Update the filament settings on the printer if needed.';
+      return send(res, 200, { ...result, bambu:filament, printerUpdate, message });
     }
     if (req.method === 'POST' && url.pathname === '/api/actions/u1') {
       const u1=u1Url(),sync=syncUrl(); if (!u1) return send(res, 409, { error:'The Snapmaker U1 adapter is not configured.' });

@@ -58,6 +58,44 @@ docker compose up -d --build
 
 The local override is intentionally ignored by Git. Keeping it in the installation folder ensures ordinary rebuilds retain the read-only SpoolmanSync mount and network instead of silently disconnecting Bambu printers.
 
+## Connect a Bambu printer
+
+Open **Printers → Add printer → Bambu Lab**. The Docker installer starts Tapintory and Spoolman. Bambu discovery also needs Home Assistant and SpoolmanSync.
+
+### If you already use SpoolmanSync
+
+1. Choose **I use SpoolmanSync** if prompted. Confirm your printer and its AMS trays or external spool inputs appear in SpoolmanSync.
+2. Check that SpoolmanSync points to **the same Spoolman instance Tapintory uses**. Both apps need to refer to the same physical roll IDs. If you already have inventory in Spoolman, follow the [existing Spoolman setup](#existing-spoolman-or-advanced-installation) to connect Tapintory to that inventory.
+3. Enter the SpoolmanSync address in the Bambu setup wizard. Run **Test connection** to check discovery, then choose **Save & discover**.
+
+### If you are starting fresh
+
+1. Choose **Set up SpoolmanSync** in the wizard. Install [ha-bambulab](https://github.com/greghesp/ha-bambulab) in Home Assistant and add your printer. Use the connection method supported by your model and firmware. Confirm that Home Assistant shows the printer and its filament inputs.
+2. Set up [SpoolmanSync](https://github.com/gibz104/SpoolmanSync) and connect it to Home Assistant and the Spoolman instance Tapintory uses. Confirm that the printer and its inputs appear in SpoolmanSync.
+3. Return to the Bambu setup wizard in Tapintory. Enter the SpoolmanSync address, test the connection, and save.
+
+### Enable printer settings updates
+
+You can assign rolls with just the SpoolmanSync address in Tapintory. Enable **Send filament settings through Home Assistant (optional)** and add your Home Assistant base URL and a long-lived access token from your Home Assistant profile. The Bambu integration must expose the `bambu_lab.set_filament` action, and the printer must accept it. Keep the token in Tapintory or your private local Docker configuration.
+
+Use addresses reachable **from the Tapintory container**. For example, use a Home Assistant host address with port `8123` if that is where it listens. Inside a container, `localhost` means that container. Docker service names work when the containers share a network.
+
+If SpoolmanSync runs in Docker on the same host as bundled Spoolman, add its container to Tapintory’s Compose network as well as its existing network. For the default clone and project name, this is normally `tapintory_default`. Declare it as an external network in the SpoolmanSync Compose file so it survives container recreation. SpoolmanSync can then use `http://spoolman:8000`. Tapintory can use the SpoolmanSync service name and its internal port on the shared network. Keep Spoolman’s published port localhost-only.
+
+### Assign your first roll
+
+With the printer idle, select a physical roll after discovery and choose **Choose filament input**. If you are following the first-run workshop, continue with its next step instead. If you have no rolls yet, choose **Open inventory** and add one. You can also start from any roll’s **Load on printer** action. Choose the Bambu printer and the AMS tray or external spool input holding the roll. Check the assignment in SpoolmanSync. If Tapintory reports that it sent filament settings, verify them on the printer itself. If the update is unavailable or fails, the assignment can still succeed. Set the material in Bambu Studio or on the printer as needed.
+
+See [printer support](SUPPORT.md) for supported workflows and [troubleshooting](TROUBLESHOOTING.md#a-bambu-printer-is-missing-or-its-settings-do-not-update) if discovery or updates fail.
+
+## Connect a Snapmaker U1
+
+Use a supported U1 Extended Firmware release and enable **Spoolman Integration** in the firmware configuration. Set it to the same Spoolman instance Tapintory uses. In Tapintory, choose **Printers → Add printer → Snapmaker U1** and enter the printer’s Moonraker address. Select **Test connection**, then **Save printer**. The printer card shows all four tool heads and their available spool assignments.
+
+## Set up a manual printer
+
+Choose **Printers → Add printer** and select the printer family or **Other printer**. Enter the printer name and number of filament slots, then choose **Add manual printer**. Open a roll and choose **Load on printer** to record its location in Tapintory.
+
 ## Back up
 
 Tapintory creates daily application backups. You can also download an application backup from Settings. To capture both databases and `.env`, stop both services before running the installation backup:
