@@ -1,0 +1,71 @@
+name: Bug report
+description: Report behavior that is not working as expected
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Before posting, remove passwords, tokens, private URLs, hostnames, and inventory details you do not want public.
+  - type: input
+    id: version
+    attributes:
+      label: Tapintory version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Inventory or storage
+        - NFC reading or writing
+        - Printer setup
+        - Snapmaker U1
+        - Bambu AMS
+        - Backup, restore, or upgrade
+        - Login or onboarding
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use a test roll if possible and omit private information.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone or computer and browser
+      placeholder: Pixel 9, Chrome 142
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      placeholder: Raspberry Pi 5, 64-bit Raspberry Pi OS
+  - type: textarea
+    id: health
+    attributes:
+      label: Redacted System health details
+      description: Remove URLs, tokens, usernames, and hostnames.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I removed credentials and private installation details.
+          required: true

@@ -1,0 +1,45 @@
+services:
+  spoolman:
+    image: ${SPOOLMAN_IMAGE:-ghcr.io/donkie/spoolman@sha256:1ebb4f6a62c2e72a07f18b07ebfdbd96322f5bc2eb72570af3088f68d7c393b1}
+    container_name: tapintory-spoolman
+    restart: unless-stopped
+    environment:
+      PUID: ${HOST_UID:-1000}
+      PGID: ${HOST_GID:-1000}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/spoolman:/home/app/.local/share/spoolman
+    ports:
+      - "${SPOOLMAN_BIND:-127.0.0.1}:7912:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+
+  tapintory:
+    image: tapintory/tapintory:local
+    build: .
+    user: "${HOST_UID:-0}:${HOST_GID:-0}"
+    container_name: tapintory
+    restart: unless-stopped
+    depends_on:
+      spoolman:
+        condition: service_started
+    ports:
+      - "${TAPINTORY_BIND:-127.0.0.1}:3100:3100"
+    environment:
+      PORT: "3100"
+      SPOOLMAN_URL: http://spoolman:8000
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      APP_DB_PATH: /data/tapintory.db
+      BACKUP_DIR: /data/backups
+      SNAPMAKER_U1_URL: ${SNAPMAKER_U1_URL:-}
+      SNAPMAKER_U1_NAME: ${SNAPMAKER_U1_NAME:-Snapmaker U1}
+      SPOOLMANSYNC_URL: ${SPOOLMANSYNC_URL:-}
+      HA_URL: ${HA_URL:-}
+      HA_ACCESS_TOKEN: ${HA_ACCESS_TOKEN:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/tapintory:/data
+

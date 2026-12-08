@@ -1,0 +1,33 @@
+services:
+  tapintory:
+    build: .
+    container_name: tapintory
+    restart: unless-stopped
+    ports:
+      - "${MY_FILAMENT_BIND:-127.0.0.1}:3100:3100"
+    environment:
+      PORT: "3100"
+      SPOOLMAN_URL: "${SPOOLMAN_URL:-http://spoolman:8000}"
+      SPOOLMANSYNC_URL: "${SPOOLMANSYNC_URL:-}"
+      SNAPMAKER_U1_URL: "${SNAPMAKER_U1_URL:-}"
+      SNAPMAKER_U1_NAME: "${SNAPMAKER_U1_NAME:-Snapmaker U1}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      HA_DB_PATH: "${HA_DB_PATH:-}"
+      HA_URL: "${HA_URL:-}"
+      HA_ACCESS_TOKEN: "${HA_ACCESS_TOKEN:-}"
+      APP_DB_PATH: "${APP_DB_PATH:-/data/tapintory.db}"
+    volumes:
+      - tapintory-data:/data
+    networks:
+      - default
+      - spoolman
+
+networks:
+  spoolman:
+    external: true
+    name: ${SPOOLMAN_NETWORK:-spoolman_default}
+
+volumes:
+  tapintory-data:
+    name: ${TAPINTORY_DATA_VOLUME:-tapintory-data}
+    external: ${TAPINTORY_DATA_EXTERNAL:-false}

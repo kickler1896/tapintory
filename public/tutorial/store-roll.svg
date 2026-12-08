@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 320 224" role="img" aria-labelledby="title description">
+  <title id="title">Put the spool on a storage shelf</title>
+  <desc id="description">Move the tagged filament spool above the shelf and lower it until it rests on the shelf. Record that shelf as the spool's storage location in Tapintory.</desc>
+  <style>
+    svg { background: #101718; }
+    .spool { animation: place-spool 4.6s ease-in-out both; }
+    .seated { animation: show-seated 4.6s ease-out both; }
+    .place-label { animation: show-place-label 4.6s steps(1, end) both; }
+    .record-label { animation: show-record-label 4.6s steps(1, end) both; }
+    @keyframes place-spool {
+      0%, 21% { transform: translate(-111px, -27px); }
+      53%, 58% { transform: translate(0, -27px); }
+      73%, 100% { transform: translate(0, 0); }
+    }
+    @keyframes show-seated {
+      0%, 73% { opacity: 0; }
+      81%, 100% { opacity: 1; }
+    }
+    @keyframes show-place-label { 0% { opacity: 1; } 81%, 100% { opacity: 0; } }
+    @keyframes show-record-label { 0% { opacity: 0; } 81%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .spool, .seated, .place-label, .record-label { animation: none; }
+    }
+  </style>
+
+  <rect width="320" height="224" rx="16" fill="#101718"/>
+  <path d="M24 181h272" stroke="#2a3939"/>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <path d="M143 159h21l-21 16m103-16h21l-21 16" stroke="#607976"/>
+    <rect x="132" y="150" width="144" height="9" rx="2" fill="#203334" stroke="#859b98"/>
+  </g>
+
+  <g class="spool" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="214" cy="110" r="39" fill="#203334" stroke="#859b98"/>
+    <path d="M199 71h15m-15 78h15" stroke="#859b98"/>
+    <circle cx="199" cy="110" r="39" fill="#182425" stroke="#dce6e4"/>
+    <circle cx="199" cy="110" r="29" fill="var(--filament-color, none)" stroke="#607976"/>
+    <circle cx="199" cy="110" r="11" fill="#101718" stroke="#a8b9b7"/>
+    <path d="M199 82v17m-24 25 14-8m34 8-14-8" fill="none" stroke="#607976" stroke-width="1.5"/>
+    <g transform="translate(221 86)" stroke="#ffb27d">
+      <path d="m-5-6 4-5 6 5" fill="#203334" stroke="#859b98" stroke-width="1.5"/>
+      <circle r="9" fill="#30271e" stroke-width="1.5"/>
+      <path d="M6 0a6 6 0 0 0-12 0 5 5 0 0 0 10 0 4 4 0 0 0-8 0 3 3 0 0 0 6 0" fill="none" stroke-width="1"/>
+      <rect x="-1" y="-1" width="2" height="2" rx=".35" fill="#ffb27d" stroke="none"/>
+    </g>
+  </g>
+
+  <g class="seated" fill="none" stroke="#83ded2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M187 150h24" stroke-width="2"/>
+    <path d="m255 91 5 5 10-11" stroke-width="2.6"/>
+  </g>
+
+  <g fill="#e6efed" font-family="system-ui, sans-serif" font-size="13" font-weight="600" text-anchor="middle">
+    <text class="place-label" x="160" y="205" opacity="0">Set the spool on the shelf</text>
+    <text class="record-label" x="160" y="205">Record the shelf in Tapintory</text>
+  </g>
+</svg>

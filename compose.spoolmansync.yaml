@@ -1,0 +1,16 @@
+services:
+  tapintory:
+    volumes:
+      - spoolmansync-data:/spoolmansync:ro
+    networks:
+      - spoolmansync
+
+networks:
+  spoolmansync:
+    external: true
+    name: ${SPOOLMANSYNC_NETWORK:-spoolmansync_spoolmansync}
+
+volumes:
+  spoolmansync-data:
+    external: true
+    name: ${SPOOLMANSYNC_DATA_VOLUME:-spoolmansync_app-data}

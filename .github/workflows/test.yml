@@ -1,0 +1,73 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run release:check
+      - run: docker compose -f compose.public.yaml config >/dev/null
+
+  self-host-smoke:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install from a fresh clone
+        run: |
+          git clone "$GITHUB_WORKSPACE" "$RUNNER_TEMP/tapintory"
+          cd "$RUNNER_TEMP/tapintory"
+          printf 'local override marker\n' > compose.override.yaml
+          ./scripts/install.sh
+          curl -fsS http://127.0.0.1:3100/api/health
+          curl -fsS http://127.0.0.1:7912/api/v1/health
+      - name: Verify the served source archive
+        run: |
+          curl -fsS http://127.0.0.1:3100/tapintory-source.tar.gz -o "$RUNNER_TEMP/source.tar.gz"
+          tar -tzf "$RUNNER_TEMP/source.tar.gz" > "$RUNNER_TEMP/source-files.txt"
+          grep -Fx './LICENSE' "$RUNNER_TEMP/source-files.txt"
+          if grep -Eq '^\./(\.env$|compose\.override\.yaml$|data/|releases/)' "$RUNNER_TEMP/source-files.txt"; then
+            exit 1
+          fi
+      - name: Show container logs on failure
+        if: failure()
+        working-directory: ${{ runner.temp }}/tapintory
+        run: docker compose -f compose.public.yaml logs --tail=100
+      - name: Stop smoke-test containers
+        if: always()
+        working-directory: ${{ runner.temp }}/tapintory
+        run: docker compose -f compose.public.yaml down
+
+  release-artifact:
+    if: github.event_name == 'push'
+    needs: [test, self-host-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run release:package -- "$RUNNER_TEMP/release"
+      - name: Write the archive checksum
+        working-directory: ${{ runner.temp }}/release
+        run: sha256sum ./*.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tapintory-release-candidate
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 320 224" role="img" aria-labelledby="title description">
+  <title id="title">Load into printer</title>
+  <desc id="description">The spool lines up with a spindle on the side of a 3D printer, then slides onto the holder.</desc>
+  <style>
+    svg { background: #101718; }
+    .spool { animation: load 4.8s ease-in-out both; }
+    .seated { animation: seated 4.8s ease-out both; }
+    @keyframes load {
+      0%, 20% { transform: translate(61px, -22px); }
+      51%, 58% { transform: translate(53px, 19px); }
+      76%, 100% { transform: translate(0, 0); }
+    }
+    @keyframes seated { 0%, 76% { opacity: 0; } 84%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .spool, .seated { animation: none; }
+    }
+  </style>
+
+  <rect width="320" height="224" rx="16" fill="#101718"/>
+  <path d="M24 181h272" stroke="#2a3939"/>
+
+  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <path d="M44 42l34-17h118l-35 17z" fill="#203334" stroke="#a8b9b7"/>
+    <path d="M161 42l35-17v118l-35 24z" fill="#203334" stroke="#a8b9b7"/>
+    <rect x="44" y="42" width="117" height="125" rx="5" fill="#182425" stroke="#dce6e4"/>
+    <rect x="54" y="61" width="97" height="86" rx="4" fill="#101718" stroke="#859b98"/>
+    <path d="M62 79h81m-40 0v14m-7 0h14v10l-7 7-7-7z" fill="none" stroke="#a8b9b7"/>
+    <path d="M72 132h65l-7 7H65z" fill="#203334" stroke="#859b98"/>
+    <rect x="124" y="150" width="25" height="12" rx="3" fill="#101718" stroke="#859b98"/>
+    <path d="M130 155h13" stroke="#83ded2"/>
+    <path d="M53 167v5m100-5v5" stroke="#859b98"/>
+    <ellipse cx="187" cy="94" rx="6" ry="10" fill="#182425" stroke="#859b98"/>
+    <path d="M187 89l32 12v10l-32-12z" fill="#203334" stroke="#a8b9b7"/>
+    <ellipse cx="219" cy="106" rx="3" ry="5" fill="#182425" stroke="#a8b9b7"/>
+  </g>
+
+  <g class="spool" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <ellipse cx="204" cy="101" rx="24" ry="33" fill="#203334" stroke="#859b98"/>
+    <path d="m204 68 12 4m-12 62 12 4" stroke="#859b98"/>
+    <ellipse cx="216" cy="105" rx="24" ry="33" fill="#182425" stroke="#dce6e4"/>
+    <ellipse cx="216" cy="105" rx="17" ry="24" fill="var(--filament-color, none)" stroke="#607976"/>
+    <ellipse cx="216" cy="105" rx="7" ry="9" fill="#101718" stroke="#a8b9b7"/>
+    <path d="M216 82v14m-15 19 9-6m21 6-9-6" fill="none" stroke="#607976" stroke-width="1.5"/>
+    <g transform="translate(229 86)" fill="#30271e" stroke="#ffb27d">
+      <circle r="7.5" stroke-width="1.5"/>
+      <path d="M5 0a5 5 0 0 0-10 0 4 4 0 0 0 8 0 3 3 0 0 0-6 0 2 2 0 0 0 4 0" fill="none" stroke-width="1"/>
+    </g>
+  </g>
+
+  <g class="seated" fill="none" stroke="#83ded2" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="219" cy="106" rx="3" ry="5" fill="#203334" stroke-width="1.6"/>
+    <path d="m252 109 5 5 10-11" stroke-width="2.6"/>
+  </g>
+
+  <text x="160" y="205" fill="#e6efed" font-family="system-ui, sans-serif" font-size="13" font-weight="600" text-anchor="middle">Load into printer</text>
+</svg>

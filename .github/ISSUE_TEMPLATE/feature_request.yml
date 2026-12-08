@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest a user workflow or improvement
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe what you are trying to do, not only the proposed control.
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Preferred workflow
+      description: Explain the taps or steps you would expect on a phone.
+    validations:
+      required: true
+  - type: dropdown
+    id: reach
+    attributes:
+      label: Who would use it?
+      options:
+        - Most Tapintory users
+        - A printer family
+        - One printer model
+        - Advanced self-hosters
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround or alternatives
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional context
+      description: Screenshots or sketches are welcome. Remove private details first.

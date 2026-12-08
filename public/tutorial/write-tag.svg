@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 320 224" role="img" aria-labelledby="title description">
+  <title id="title">Tap an NFC tag to a phone</title>
+  <desc id="description">The phone turns from its screen to its back. The round tag with a visible antenna coil moves against the upper back of the phone and wireless waves radiate from the point of contact.</desc>
+  <style>
+    svg { background: #101718; }
+    .phone { transform-origin: 128px 96px; animation: turn 4.8s ease-in-out both; }
+    .front { animation: front 4.8s steps(1, end) both; }
+    .back { animation: back 4.8s steps(1, end) both; }
+    .tag { animation: tap 4.8s cubic-bezier(.32,.05,.25,1) both; }
+    .wave-inner, .wave-outer { transform-origin: 190px 66px; }
+    .wave-inner { animation: inner 4.8s ease-out both; }
+    .wave-outer { animation: outer 4.8s ease-out both; }
+    .turn-label { animation: turn-label 4.8s steps(1, end) both; }
+    .tap-label { animation: tap-label 4.8s steps(1, end) both; }
+    .done-label { animation: done-label 4.8s steps(1, end) both; }
+    @keyframes turn {
+      0%, 16%, 35%, 100% { transform: scaleX(1); }
+      25% { transform: scaleX(.05); }
+    }
+    @keyframes front { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
+    @keyframes back { 0% { opacity: 0; } 25%, 100% { opacity: 1; } }
+    @keyframes tap {
+      0%, 40% { transform: translate(58px, 20px); }
+      65%, 100% { transform: translate(0, 0); }
+    }
+    @keyframes inner {
+      0%, 65% { opacity: 0; transform: scale(.55); }
+      74%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes outer {
+      0%, 71% { opacity: 0; transform: scale(.55); }
+      82% { opacity: 1; transform: scale(1); }
+      100% { opacity: .65; transform: scale(1); }
+    }
+    @keyframes turn-label { 0% { opacity: 1; } 35%, 100% { opacity: 0; } }
+    @keyframes tap-label { 0% { opacity: 0; } 35% { opacity: 1; } 72%, 100% { opacity: 0; } }
+    @keyframes done-label { 0% { opacity: 0; } 72%, 100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .phone, .front, .back, .tag, .wave-inner, .wave-outer,
+      .turn-label, .tap-label, .done-label { animation: none; }
+    }
+  </style>
+
+  <rect width="320" height="224" rx="16" fill="#101718"/>
+  <path d="M24 181h272" stroke="#2a3939"/>
+  <g class="phone" fill="none" stroke="#dce6e4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="86" y="21" width="84" height="148" rx="14" fill="#182425"/>
+    <g class="front" opacity="0">
+      <rect x="92" y="27" width="72" height="136" rx="9" fill="#203334" stroke="#859b98"/>
+      <path d="M119 35h18m-21 119h24" stroke="#a8b9b7"/>
+      <path d="M110 94h36m-27 9h18" stroke="#607976"/>
+    </g>
+    <g class="back">
+      <rect x="96" y="31" width="30" height="34" rx="7" fill="#203334" stroke="#859b98"/>
+      <circle cx="105" cy="41" r="3.5"/>
+      <circle cx="116" cy="54" r="3.5"/>
+      <circle cx="117" cy="40" r="1" fill="#dce6e4" stroke="none"/>
+    </g>
+  </g>
+
+  <g class="tag" fill="#30271e" stroke="#ffb27d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="168" cy="66" r="20"/>
+    <path d="M184 66
+      a16 16 0 0 0-32 0 a14 14 0 0 0 28 0
+      a12 12 0 0 0-24 0 a10 10 0 0 0 20 0
+      a8 8 0 0 0-16 0 a6 6 0 0 0 12 0h-2"
+      fill="none" stroke-width="1.3"/>
+    <rect x="165" y="63.5" width="5" height="5" rx="1" fill="#ffb27d" stroke="none"/>
+  </g>
+  <g fill="none" stroke="#83ded2" stroke-width="2.6" stroke-linecap="round">
+    <path class="wave-inner" d="M196 56q10 10 0 20"/>
+    <path class="wave-outer" d="M204 49q17 17 0 34" opacity=".65"/>
+  </g>
+
+  <g fill="#e6efed" font-family="system-ui, sans-serif" font-size="13" font-weight="600" text-anchor="middle">
+    <text class="turn-label" x="160" y="205" opacity="0">Turn the phone over</text>
+    <text class="tap-label" x="160" y="205" opacity="0">Tap the tag to the back</text>
+    <text class="done-label" x="160" y="205">Hold for the NFC exchange</text>
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+.env
+compose.override.yaml
+data/
+releases/backups/
+releases/*.tar.gz
+node_modules/
+.DS_Store

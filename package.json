@@ -1,0 +1,15 @@
+{
+  "name": "tapintory",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": false,
+  "description": "Tap a spool. Know your inventory.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check public/app.js",
+    "test": "node --test --test-concurrency=1",
+    "release:check": "npm test && npm run check && for script in scripts/*.sh; do sh -n \"$script\" || exit; done",
+    "release:package": "./scripts/package-release.sh"
+  }
+}
