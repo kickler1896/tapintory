@@ -13,7 +13,7 @@ const readBody=async req=>{let raw='';for await(const chunk of req)raw+=chunk;if
 const send=(res,status,data)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))};
 
 function mockServices(){
-  const state={vendors:[],filaments:[],spools:[],syncAssignments:[],gcodes:[],haCalls:[],printerState:'idle',warningOnWrite:false,mismatchedSpoolman:false,serviceChecks:0,historyJobs:[]};
+  const state={vendors:[],filaments:[],spools:[],syncAssignments:[],gcodes:[],haCalls:[],spoolPatches:[],syncRemovals:[],u1Ids:[0,0,0,0],printerState:'idle',warningOnWrite:false,mismatchedSpoolman:false,serviceChecks:0,historyJobs:[]};
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url,'http://mock'),body=await readBody(req);
     if(req.method==='GET'&&url.pathname==='/api/v1/vendor')return send(res,200,state.vendors);
@@ -23,11 +23,11 @@ function mockServices(){
     const filament=url.pathname.match(/^\/api\/v1\/filament\/(\d+)$/);
     if(filament&&req.method==='GET'){const row=state.filaments.find(x=>x.id===Number(filament[1]));return send(res,row?200:404,row||{error:'missing'})}
     if(filament&&req.method==='PATCH'){const row=state.filaments.find(x=>x.id===Number(filament[1]));if(!row)return send(res,404,{error:'missing'});Object.assign(row,{...body,vendor:body.vendor_id?state.vendors.find(x=>x.id===body.vendor_id)||row.vendor:row.vendor});for(const s of state.spools)if(s.filament?.id===row.id)s.filament=row;return send(res,200,row)}
-    if(req.method==='GET'&&url.pathname==='/api/v1/spool')return send(res,200,state.spools);
+    if(req.method==='GET'&&url.pathname==='/api/v1/spool')return send(res,200,state.spools.filter(spool=>url.searchParams.get('allow_archived')==='true'||!spool.archived));
     if(req.method==='POST'&&url.pathname==='/api/v1/spool'){const row={id:state.spools.length+1,...body,filament:state.filaments.find(x=>x.id===body.filament_id),archived:Boolean(body.archived),extra:{},tags:[]};state.spools.push(row);return send(res,200,row)}
     const spool=url.pathname.match(/^\/api\/v1\/spool\/(\d+)$/);
     if(spool&&req.method==='GET'){const row=state.spools.find(x=>x.id===Number(spool[1]));return send(res,row?200:404,row||{error:'missing'})}
-    if(spool&&req.method==='PATCH'){const row=state.spools.find(x=>x.id===Number(spool[1]));if(Object.hasOwn(body.extra || {},'card_uids')&&!Object.hasOwn(row.extra,'card_uids'))return send(res,400,{error:'Unknown extra field card_uids'});if(body.extra)row.extra={...row.extra,...body.extra};Object.assign(row,{...body,extra:row.extra});return send(res,200,row)}
+    if(spool&&req.method==='PATCH'){state.spoolPatches.push({id:Number(spool[1]),body});const row=state.spools.find(x=>x.id===Number(spool[1]));if(Object.hasOwn(body.extra || {},'card_uids')&&!Object.hasOwn(row.extra,'card_uids'))return send(res,400,{error:'Unknown extra field card_uids'});if(body.extra)row.extra={...row.extra,...body.extra};Object.assign(row,{...body,extra:row.extra});return send(res,200,row)}
     const tag=url.pathname.match(/^\/api\/v1\/spool\/(\d+)\/tag(?:\/([^/]+))?$/);
     if(tag&&req.method==='POST'){const row=state.spools.find(x=>x.id===Number(tag[1]));row.tags.push(body);return send(res,200,body)}
     if(tag&&req.method==='DELETE'){const row=state.spools.find(x=>x.id===Number(tag[1]));row.tags=row.tags.filter(x=>x.uid!==tag[2]);return send(res,200,{removed:true})}
@@ -43,10 +43,10 @@ function mockServices(){
       return send(res,200,[{domain:'bambu_lab',services:{set_filament:{}}}]);
     }
     if(url.pathname==='/api/spools'&&req.method==='POST'){state.syncAssignments.push(body);return send(res,200,{assigned:true})}
-    if(url.pathname==='/api/spools'&&req.method==='DELETE')return send(res,200,{removed:true});
+    if(url.pathname==='/api/spools'&&req.method==='DELETE'){state.syncRemovals.push(body);return send(res,200,{removed:true})}
     if(req.method==='GET'&&url.pathname==='/api/')return send(res,200,{message:'API running'});
     if(req.method==='POST'&&url.pathname==='/api/services/bambu_lab/set_filament'){state.haCalls.push(body);return state.warningOnWrite ? send(res,400,{message:'Action unavailable'}) : send(res,200,[])}
-    if(req.method==='GET'&&url.pathname==='/printer/objects/query')return send(res,200,{result:{status:{print_task_config:{filament_spool_id:[0,0,0,0]},filament_detect:{info:[]},print_stats:{state:'standby'}}}});
+    if(req.method==='GET'&&url.pathname==='/printer/objects/query')return send(res,200,{result:{status:{print_task_config:{filament_spool_id:state.u1Ids},filament_detect:{info:[]},print_stats:{state:'standby'}}}});
     if(req.method==='GET'&&url.pathname==='/server/history/list')return send(res,200,{result:{count:state.historyJobs.length,jobs:state.historyJobs}});
     if(req.method==='POST'&&url.pathname==='/api/v1/tag/scan'){const match=state.spools.find(s=>(s.tags||[]).some(t=>String(t.uid).replace(/[:\- _]/g,'').toUpperCase()===String(body.uid).toUpperCase()));return send(res,200,{uid:body.uid,matched_spool_id:match?.id||null,matched_filament_id:null,format:body.format||'uid'})}
     if(req.method==='POST'&&url.pathname==='/printer/gcode/script'){state.gcodes.push(body);return send(res,200,{result:'ok'})}
@@ -220,7 +220,64 @@ test('Tapintory release workflows',async t=>{
     assert.equal(updatedHa.nozzle_temp_max,265);
   });
   await t.test('blocks AMS changes while the printer is busy',async()=>{mock.state.printerState='printing';const busy=await request(base,'/api/actions/p1s',{method:'POST',cookie,body:{spoolId,trayId:'tray-1'}});assert.equal(busy.response.status,409);assert.match(busy.data.error,/printing/);mock.state.printerState='idle'});
-  await t.test('archives empty favorites and adds them to the order list',async()=>{const spool=mock.state.spools.find(x=>x.id===spoolId),filamentId=spool.filament.id;await request(base,`/api/filaments/${filamentId}/favorite`,{method:'POST',cookie,body:{favorite:true}});const emptied=await request(base,'/api/actions/refill',{method:'POST',cookie,body:{spoolId,remainingWeight:0}});assert.equal(emptied.data.archived,true);const archive=await request(base,'/api/archive',{cookie}),orders=await request(base,'/api/orders',{cookie});assert.equal(archive.data.some(x=>x.id===spoolId),true);assert.equal(orders.data.some(x=>x.filamentId===filamentId),true)});
+  await t.test('marks an identified roll empty once and preserves tags, history, and shopping', async () => {
+    const spool=mock.state.spools.find(x=>x.id===spoolId), filamentId=spool.filament.id;
+    const post=(path,body)=>request(base,path,{method:'POST',cookie,body});
+    const empty=()=>post('/api/actions/refill',{spoolId,remainingWeight:0});
+    await post('/api/actions/store',{spoolId,location:'Dry Box'});
+    await post(`/api/spools/${spoolId}/tag`,{uid:'04:A1:A2:A3'});
+    await post(`/api/filaments/${filamentId}/favorite`,{favorite:true});
+    const {data:history}=await request(base,'/api/usage',{cookie});
+    const patchCount=mock.state.spoolPatches.length;
+    const results=await Promise.all([empty(),empty()]);
+    for(const result of results){
+      assert.equal(result.response.status,200);
+      assert.equal(result.data.archived,true);
+      assert.equal(result.data.spool.remaining_weight,0);
+    }
+    assert.deepEqual(mock.state.spoolPatches.slice(patchCount),[{id:spoolId,body:{remaining_weight:0,archived:true}}]);
+    const archive=await request(base,'/api/archive',{cookie}),orders=await request(base,'/api/orders',{cookie});
+    assert.equal(archive.data.some(x=>x.id===spoolId),true);
+    assert.equal((await request(base,'/api/spools',{cookie})).data.some(x=>x.id===spoolId),false);
+    assert.equal((await request(base,`/api/spools/${spoolId}`,{cookie})).data.archived,true);
+    assert.equal((await post('/api/tags/scan',{uid:'04:A1:A2:A3'})).data.matched_spool_id,spoolId);
+    assert.deepEqual((await request(base,'/api/usage',{cookie})).data.events,history.events);
+    assert.equal(orders.data.filter(x=>x.filamentId===filamentId).length,1);
+    await request(base,`/api/orders/${filamentId}`,{method:'DELETE',cookie});
+    assert.equal((await empty()).response.status,200);
+    assert.equal((await request(base,'/api/orders',{cookie})).data.some(x=>x.filamentId===filamentId),false);
+    assert.equal(mock.state.spoolPatches.length,patchCount+1);
+    const restored=await post(`/api/archive/${spoolId}/restore`,{});
+    assert.equal(restored.data.archived,false);
+    assert.equal(restored.data.tags.some(tag=>tag.uid==='04A1A2A3'),true);
+  });
+  await t.test('requires a loaded roll to be unloaded and moved to storage before marking empty', async () => {
+    const spool=mock.state.spools.find(x=>x.id===spoolId);
+    const empty=()=>request(base,'/api/actions/refill',{method:'POST',cookie,body:{spoolId,remainingWeight:0}});
+    const counts=()=>[mock.state.spoolPatches,mock.state.gcodes,mock.state.haCalls,mock.state.syncAssignments,mock.state.syncRemovals].map(calls=>calls.length);
+    const before=counts(), weight=spool.remaining_weight;
+    for (const tray of ['manual:fixture:1','tray-1']) {
+      spool.extra.active_tray=JSON.stringify(tray);
+      const blocked=await empty();
+      assert.equal(blocked.response.status,409);
+      assert.match(blocked.data.error,/unload.*Move to storage/i);
+    }
+    spool.extra.active_tray=JSON.stringify('');
+    spool.location='Snapmaker U1 - Slot 1';
+    assert.equal((await empty()).response.status,409);
+    spool.location='Dry Box';
+    mock.state.u1Ids=[String(spoolId),0,0,0];
+    try {
+      assert.equal((await empty()).response.status,409);
+      assert.deepEqual(counts(),before);
+      assert.equal(spool.remaining_weight,weight);
+      assert.equal(spool.archived,false);
+    } finally {
+      mock.state.u1Ids=[0,0,0,0];
+    }
+    assert.equal((await empty()).response.status,200);
+    assert.deepEqual(counts(),[before[0]+1,...before.slice(1)]);
+  });
   let backup;
   await t.test('downloads a secret-free backup and previews a merge',async()=>{const downloaded=await request(base,'/api/backup/download',{cookie});backup=downloaded.data;assert.equal(backup.format,'tapintory-backup');assert.equal(backup.inventory.spools.length,mock.state.spools.length);assert.equal(backup.tapintory.settings.some(x=>x.key==='ha_access_token'),false);assert.equal(backup.tapintory.filamentPrinterSettings.some(x=>x.bambu_profile==='GFG99'),true);const preview=await request(base,'/api/restore/preview',{method:'POST',cookie,body:{backup}});assert.equal(preview.data.spoolsToCreate,0)});
   await t.test('validates backup files and restores only missing quantities',async()=>{const invalid=await request(base,'/api/restore/preview',{method:'POST',cookie,body:{backup:{format:'unknown'}}});assert.equal(invalid.response.status,400);const expanded=structuredClone(backup);expanded.inventory.spools.push({...expanded.inventory.spools[1],id:999,tags:[]});const preview=await request(base,'/api/restore/preview',{method:'POST',cookie,body:{backup:expanded}});assert.equal(preview.data.spoolsToCreate,1);const restored=await request(base,'/api/restore/apply',{method:'POST',cookie,body:{backup:expanded}});assert.equal(restored.data.createdSpools,1)});

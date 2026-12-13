@@ -488,6 +488,28 @@ async function activeSpools() {
   return active;
 }
 
+const pendingEmptySpools = new Map();
+const u1StatusPath = '/printer/objects/query?filament_detect&print_task_config&print_stats';
+async function archiveEmptySpool(spoolId) {
+  const path = `/api/v1/spool/${spoolId}`;
+  const spool = await upstream(SPOOLMAN, path);
+  if (spool.archived && spool.remaining_weight != null && Number(spool.remaining_weight) === 0) return spool;
+
+  const recordedSlot = encodedExtra(spool,'active_tray') || String(spool.location || '').toLowerCase().includes('snapmaker u1');
+  const u1 = u1Url();
+  const status = !recordedSlot && u1 ? await upstream(u1, u1StatusPath).catch(() => null) : null;
+  const u1Slots = status?.result?.status?.print_task_config?.filament_spool_id;
+  if (recordedSlot || u1Slots?.some(id => Number(id) === spoolId)) {
+    const error = new Error('Physically unload this roll and clear its printer assignment, then use Move to storage before marking it empty.');
+    error.status = 409;
+    throw error;
+  }
+
+  const updated = await upstream(SPOOLMAN, path, { method:'PATCH', body:JSON.stringify({ remaining_weight:0, archived:true }) });
+  if (isFavorite(updated.filament?.id)) addOrderFor(updated.filament.id);
+  return updated;
+}
+
 const safeSettings = () => appDb.prepare("SELECT key,value FROM app_settings WHERE key NOT IN ('ha_access_token') ORDER BY key").all();
 async function buildBackup() {
   const [vendors,filaments,spools,locations]=await Promise.all([upstream(SPOOLMAN,'/api/v1/vendor?limit=1000'),upstream(SPOOLMAN,'/api/v1/filament?limit=1000'),allSpools(true),upstream(SPOOLMAN,'/api/v1/location').catch(()=>[])]);
@@ -683,7 +705,7 @@ async function api(req, res, url) {
       const sync=syncUrl(),u1=u1Url();
       const [syncData, u1Status, spools] = await Promise.all([
         sync ? upstream(sync, '/api/printers').catch(() => ({ printers:[] })) : Promise.resolve({ printers:[] }),
-        u1 ? upstream(u1, '/printer/objects/query?filament_detect&print_task_config&print_stats').catch(() => null) : Promise.resolve(null),
+        u1 ? upstream(u1, u1StatusPath).catch(() => null) : Promise.resolve(null),
         allSpools().catch(() => [])
       ]);
       const ptc = u1Status?.result?.status?.print_task_config || {};
@@ -770,10 +792,17 @@ async function api(req, res, url) {
     if (req.method === 'POST' && url.pathname === '/api/actions/manual') {const input=await body(req),printer=appDb.prepare('SELECT name,slots FROM manual_printers WHERE id=?').get(String(input.printerId||'')),slot=Math.floor(Number(input.slot||1));if(!printer||slot<1||slot>printer.slots)return send(res,400,{error:'The manual printer or slot is not available.'});const spool=await upstream(SPOOLMAN,`/api/v1/spool/${Number(input.spoolId)}`,{method:'PATCH',body:JSON.stringify({location:`${printer.name} - Slot ${slot}`,extra:{active_tray:JSON.stringify(`manual:${input.printerId}:${slot}`)}})});return send(res,200,{spool});}
     if (req.method === 'POST' && url.pathname === '/api/actions/refill') {
       const input = await body(req); const spoolId = Number(input.spoolId); const remaining = Number(input.remainingWeight);
-      if (!Number.isFinite(remaining) || remaining < 0) return send(res, 400, { error:'Enter a valid remaining weight.' });
-      let spool = await upstream(SPOOLMAN, `/api/v1/spool/${spoolId}`, { method:'PATCH', body:JSON.stringify({ remaining_weight:remaining, ...(remaining===0?{archived:true}:{}) }) });
-      if (remaining===0 && isFavorite(spool.filament?.id)) addOrderFor(spool.filament.id);
-      return send(res, 200, { spool:decorate(spool), archived:remaining===0 });
+      if (!Number.isSafeInteger(spoolId) || spoolId <= 0) return send(res, 400, { error:'Choose a valid spool.' });
+      if (input.remainingWeight == null || input.remainingWeight === '' || !Number.isFinite(remaining) || remaining < 0) return send(res, 400, { error:'Enter a valid remaining weight.' });
+      if (remaining === 0) {
+        if (!pendingEmptySpools.has(spoolId)) {
+          pendingEmptySpools.set(spoolId, archiveEmptySpool(spoolId).finally(() => pendingEmptySpools.delete(spoolId)));
+        }
+        const spool = await pendingEmptySpools.get(spoolId);
+        return send(res, 200, { spool:decorate(spool), archived:true });
+      }
+      const spool = await upstream(SPOOLMAN, `/api/v1/spool/${spoolId}`, { method:'PATCH', body:JSON.stringify({ remaining_weight:remaining }) });
+      return send(res, 200, { spool:decorate(spool), archived:false });
     }
     if (req.method === 'POST' && /^\/api\/spools\/\d+\/tag$/.test(url.pathname)) {
       const spoolId = Number(url.pathname.split('/')[3]); const input = await body(req); const uid = cleanUid(input.uid);

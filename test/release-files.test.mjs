@@ -14,3 +14,14 @@ test('restore requires explicit confirmation and preserves replaced data',async(
 test('release packaging uses committed files and excludes machine data',async()=>{const script=await readFile('scripts/package-release.sh','utf8');assert.match(script,/git archive/);assert.match(script,/release:check/);assert.doesNotMatch(script,/data\/\*/)});
 test('AGPL license and corresponding source are shipped in the container',async()=>{const [license,dockerfile,app]=await Promise.all([readFile('LICENSE','utf8'),readFile('Dockerfile','utf8'),readFile('public/app.js','utf8')]);assert.match(license,/GNU AFFERO GENERAL PUBLIC LICENSE/);assert.match(dockerfile,/tapintory-source\.tar\.gz/);assert.match(dockerfile,/LICENSE\.txt/);assert.match(app,/Download source/);assert.match(app,/GNU AGPL version 3/)});
 
+
+test('PWA upgrades the app shell and precaches the versioned entry assets', async () => {
+  const [index,worker]=await Promise.all([readFile('public/index.html','utf8'),readFile('public/sw.js','utf8')]);
+  const version=worker.match(/CACHE='tapintory-v(\d+)'/)?.[1];
+  assert.ok(Number(version)>41);
+  for(const asset of ['app.js','styles.css','manifest.webmanifest']){
+    const url=`"/${asset}?v=${version}"`;
+    assert.ok(index.includes(url));
+    assert.ok(worker.includes(url.replaceAll('"',"'")));
+  }
+});

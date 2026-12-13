@@ -88,3 +88,5 @@
 .printer-prefs-note{margin:10px 0 0;padding-top:9px;border-top:1px solid var(--soft);color:var(--muted);font-size:.76rem;line-height:1.4}
 
 .printer-loader [data-guide-art]{margin-bottom:12px}.printer-loader .tutorial-art{margin-block:8px}
+.individual-roll-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.individual-roll-actions .ghost-btn{min-height:36px;padding:0 9px;font-size:.75rem}
